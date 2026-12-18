@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>比特与文字 · 文本隐写实验</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./demo.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./" aria-label="比特与文字首页"><span class="brand-icon">01<span>文</span></span><span>比特与文字<small>文本隐写实验</small></span></a>
+    <div class="model-status">
+      <span class="status-dot" id="status-dot"></span><span id="model-status" aria-live="polite">正在载入…</span>
+      <button type="button" class="secondary-button" id="engine-switch" hidden>连接本机 Qwen</button>
+    </div>
+    <dialog id="connect-dialog" aria-labelledby="connect-heading">
+      <h2 id="connect-heading">连接本机模型</h2>
+      <p>在本机项目目录打开 PowerShell，使用以下命令启动支持网页连接的服务。</p>
+      <code>.\run-web.ps1 --pages</code>
+      <p>只连接本机 <a href="http://127.0.0.1:8765/" target="_blank" rel="noopener noreferrer">127.0.0.1:8765</a>。若浏览器询问，请允许访问本地网络。消息在你的电脑上处理。</p>
+      <p id="connect-error" role="alert" hidden></p>
+      <form method="dialog"><button class="text-button">取消</button><button class="primary-button" type="button" id="connect-now">连接服务</button></form>
+    </dialog>
+  </header>
+  <main class="workspace">
+    <aside class="input-panel">
+      <h1>编码与译码</h1>
+      <p class="intro" id="mode-intro">将明文或比特串写入续写，按约定的长度从文字还原消息。</p>
+      <div class="mode-meta"><span>单位区间 [0, 1)</span><span>概率降序</span><span>无消息头</span></div>
+      <div class="mode-tabs" role="tablist" aria-label="运行方式">
+        <button id="encode-tab" role="tab" aria-selected="true" class="active">生成文字</button>
+        <button id="decode-tab" role="tab" aria-selected="false">还原消息</button>
+      </div>
+      <form id="input-form">
+        <section id="context-editor" class="context-editor" aria-label="更改上下文">
+          <div class="label-row"><label for="context-input">上下文</label><button type="button" id="reset-context" class="text-button">恢复默认上下文</button></div>
+          <textarea id="context-input" rows="3" spellcheck="false" aria-describedby="context-help" placeholder="输入模型接着往下写的文字，也可以留空。"></textarea>
+          <p class="field-help" id="context-help" aria-live="polite">模型接着这段文字往下写。修改后在下次运行时使用；还原时须与生成时一致。</p>
+        </section>
+        <section id="encode-input">
+          <div class="label-row"><label for="source-input">待编码消息</label><button type="button" id="example-button" class="text-button">填入示例</button></div>
+          <select id="input-kind" class="input-kind" aria-label="消息类型">
+            <option value="text">明文（中文／英文）</option>
+            <option value="bits">原始比特串</option>
+          </select>
+          <textarea id="source-input" rows="3" spellcheck="false" aria-describedby="source-help" placeholder="输入要编码的中文或英文">明天早上六点见</textarea>
+          <div class="input-foot"><span id="source-help">按比特数自动选择源编码。</span><span id="bit-count" class="mono">112 位</span></div>
+        </section>
+        <section id="decode-input" hidden>
+          <div class="label-row"><label for="text-input">收到的生成文字</label><button type="button" id="import-bundle" class="text-button">导入协议包</button></div>
+          <input type="file" id="bundle-input" accept=".json,application/json" hidden>
+          <textarea id="text-input" rows="5" spellcheck="false" placeholder="粘贴本程序生成的文字续写，保留开头空格。不要包含预先约定的上下文。"></textarea>
+          <div class="settings-grid" id="raw-fields">
+            <div><label for="raw-length">约定长度（位）</label><input id="raw-length" type="number" min="1" max="4096" step="1" placeholder="如 112"></div>
+            <div><label for="source-codec">源编码</label><select id="source-codec" class="input-kind">
+              <option value="bits">原始比特</option><option value="ascii">7 位 ASCII</option>
+              <option value="utf8">UTF-8</option><option value="utf16">UTF-16LE</option>
+            </select></div>
+          </div>
+          <p class="field-help" id="import-status">请保留续写开头的空格。长度和源编码由双方另行约定，也可直接导入协议包。</p>
+        </section>
+        <details class="settings" id="settings">
+          <summary>其他约定设置 <span id="settings-summary">预览 26 位 · τ = 0.9</span></summary>
+          <div class="settings-grid">
+            <div><label for="precision-input" id="precision-label">二进制预览位数</label><input id="precision-input" type="number" min="16" max="40" step="1" value="26"></div>
+            <div><label for="temperature-input">概率调整数 τ</label><input id="temperature-input" type="number" min="0" max="2" step="any" value="0.9"></div>
+            <div><label for="topk-input">候选数上限</label><input id="topk-input" type="number" min="2" max="600" step="1" value="300"></div>
+            <div><label for="max-tokens-input">词元个数上限</label><input id="max-tokens-input" type="number" min="1" max="4096" step="1" value="512"></div>
+          </div>
+          <p class="field-help">定义词元（token）为模型一次选择的文字单位，可能是一个词、词的一部分或标点。τ = 1 表示不调整概率；τ 越小，原先概率较大的词元越受偏重。</p>
+          <div class="import-row"><button type="button" id="import-protocol" class="text-button">导入单独的设置 JSON</button><button type="button" id="reset-settings" class="text-button">恢复默认</button></div>
+          <input type="file" id="protocol-input" accept=".json,application/json" hidden>
+        </details>
+        <button type="submit" id="run-button" class="primary-button" disabled><span id="run-label">开始生成文字</span><span aria-hidden="true">→</span></button>
+        <button type="button" id="stop-button" class="secondary-button" hidden>停止计算</button>
+      </form>
+      <p class="side-note">译码需要相同的候选表、消息位数与源编码。协议包只保存生成文字和公开设置。请勿将隐写当作加密。</p>
+      <details class="reading-guide"><summary>如何读这个界面</summary>
+        <p>给定实数 a &lt; b，定义 [a, b) 为满足 a ≤ x &lt; b 的实数 x 的集合。定义比特串对应的二进制小数为在它前面加上 0. 得到的数，例如 0.101₂ = 5/8。消息位数与源编码单独约定，不占用传输比特。</p>
+        <p>每一步都把 [0, 1) 分给候选词元。定义 x 为当前小数。若 x 落在 [a, b)，就输出对应的词元，并把 (x − a) / (b − a) 作为下一步的小数。预览位数只影响显示。</p>
+        <p>译码时，把收到的词元区间映回尚未确定的比特所对应的范围。定义共同前缀为范围内所有数的二进制小数部分共有的最长开头，有限小数末尾补零。每步写下共同前缀，最后用消息长度识别剩余比特。</p>
+      </details>
+    </aside>
+
+    <div class="experiment-panel">
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+      <section class="card result-card" id="result-card" hidden>
+        <div class="section-top"><div><div class="eyebrow">本次结果</div><h2 id="result-title">已完成</h2></div><span class="verified-tag" id="result-badge">已完成</span></div>
+        <p id="result-summary" class="field-help"></p>
+        <label id="result-value-label" for="result-value">生成的文字续写</label><textarea id="result-value" rows="5" readonly spellcheck="false"></textarea>
+        <div id="result-bits-section" hidden>
+          <label id="result-bits-label" for="result-bits">源编码比特串</label>
+          <textarea id="result-bits" class="mono" rows="3" readonly spellcheck="false"></textarea>
+        </div>
+        <div class="result-actions"><button type="button" id="copy-result" class="secondary-button">复制结果</button><button type="button" id="download-result" class="secondary-button">下载协议包</button><button type="button" id="download-bits" class="secondary-button" hidden>下载比特串</button><button type="button" id="decode-result" class="primary-button">用这段文字还原 →</button></div>
+        <p id="result-note" class="field-help">协议包保存生成文字与公开设置。</p>
+      </section>
+      <section class="card" id="welcome">
+        <div class="eyebrow">单位区间编码</div>
+        <h2>把一串比特写进文字</h2>
+        <p>比特串决定一个点，词元概率决定一段区间。每选一个词元，就将它的区间放大，再读下一步。</p>
+        <div class="example-axis" aria-label="示例，10110 对应 0.6875，落在第 2 个区间">
+          <div>1/2</div><div>1/3</div><div>1/6</div><b>0.6875</b>
+        </div>
+        <div class="example-caption"><span>0</span><span>示例　10110 → 0.6875 → 第 2 个词元</span><span>1</span></div>
+      </section>
+      <section class="card playback-card">
+        <div class="section-top"><div><div class="eyebrow">计算过程</div><h2 id="process-title">消息 → 比特 → 生成文字</h2></div><span class="state-pill" id="run-state">等待输入</span></div>
+        <div id="phase-message" class="phase-message" aria-live="polite">输入明文或比特串，再开始生成文字。</div>
+        <div class="playback-controls">
+          <button type="button" id="previous-step" class="icon-button" aria-label="上一步" disabled>←</button>
+          <button type="button" id="play-button" class="play-button" disabled>播放</button>
+          <button type="button" id="next-step" class="icon-button" aria-label="下一步" disabled>→</button>
+          <input type="range" id="step-range" min="1" max="1" value="1" aria-label="查看第几步" disabled>
+          <span id="step-number" class="mono step-number">0 / 0</span>
+          <button type="button" id="follow-button" class="text-button" hidden>跟随计算</button>
+        </div>
+      </section>
+
+      <section class="card bits-card">
+        <div class="section-top"><h2><span class="section-number">01</span><span id="bits-title">正在查看哪些比特</span></h2><span class="subtle mono" id="bit-position">预览 26 位</span></div>
+        <div class="bit-legend"><span data-frame-only hidden><i class="legend-header"></i>记录消息位数的 32 位</span><span><i class="legend-original"></i>消息比特</span><span id="checksum-legend" hidden><i class="legend-check"></i>用于检查的 32 位</span><span><i class="legend-confirmed"></i>已经确定</span><span><i class="legend-window"></i>本次预览</span></div>
+        <div id="bits-empty" class="empty-line">开始后，在这里查看比特位置的移动。</div>
+        <div id="bits-view" hidden>
+          <div id="bit-overview" class="bit-overview" aria-label="本次查看的位置概览"><div id="overview-confirmed"></div><div id="overview-window"></div></div>
+          <div id="bit-grid" class="bit-grid" aria-label="比特串与当前查看位置"></div>
+          <div id="bit-grid-caption" class="field-help"></div>
+          <div class="window-readout"><span id="window-label">本次查看</span><code id="window-value">—</code><span id="window-integer" class="mono"></span></div>
+          <p id="scan-explanation" class="field-help"></p>
+        </div>
+      </section>
+
+      <section class="card interval-card">
+        <div class="section-top"><h2><span class="section-number">02</span>词元与概率区间</h2><span id="candidate-count" class="subtle">等待模型计算</span></div>
+        <div id="interval-empty" class="empty-line">每步在 [0, 1) 上划分区间，每个候选词元的区间长度等于它的调整后概率。</div>
+        <div id="interval-view" hidden>
+          <div class="selection-summary"><div><span class="data-label" id="choice-label">选中的词元</span><code id="chosen-token">—</code></div><div><span class="data-label">本步划分范围</span><code id="current-interval">—</code></div><div><span class="data-label" id="choice-probability-label">选中词元的区间占比</span><strong id="chosen-share">—</strong></div></div>
+          <div class="interval-plot" id="interval-plot"><div id="interval-bar" class="interval-bar"></div><div id="integer-marker" class="integer-marker" hidden></div></div>
+          <div class="axis-labels mono"><span id="axis-start">0</span><span id="axis-end">1</span></div>
+          <p id="interval-explanation" class="field-help"></p>
+          <div class="table-toolbar"><span id="table-caption">本步保留的全部候选</span><input id="candidate-search" type="search" placeholder="查找词元或编号" aria-label="查找候选词元"><button type="button" id="locate-selected" class="text-button">定位选中项</button></div>
+          <div class="candidate-table-scroll"><table class="candidate-table"><thead><tr><th>候选原序 / 词元编号</th><th>词元</th><th>模型概率</th><th title="由左侧的正数 τ 调整，具体定义见下方规则">调整后概率</th><th>区间 [左, 右)</th><th>区间占比</th><th>共同前缀</th></tr></thead><tbody id="candidate-rows"></tbody></table></div>
+          <div id="candidate-inspection" class="candidate-inspection" hidden><div id="inspection-caption" class="data-label"></div><div class="inspection-line"><span id="inspection-left-label">映回后的左端</span><code id="inspection-lower"></code></div><div class="inspection-line"><span id="inspection-right-label">从区间内逼近右端</span><code id="inspection-upper"></code></div><div class="field-help" id="inspection-prefix"></div></div>
+          <details class="probability-help" id="probability-help">
+            <summary>概率和区间的对应规则</summary>
+            <p id="unit-probability-help">模型按分数降序保留前 K 项，同分按编号升序。剔除拼接后不能恢复原分词的候选，再调温、归一化。十进制端点是近似值，选词使用精确分数。</p>
+            <p id="canonical-probability-help">先按模型分数选候选，保留拼接后能恢复原词元序列的词元。在这些候选上用温度 τ 计算概率。每个候选先分一个整数，其余按概率和小数余量分配。优化排布会用区间宽度和可确认的比特数决定顺序。同分时按候选原序决定。</p>
+            <p id="original-probability-help" hidden>作者协议先用温度调整概率，再按当前整数区间宽度和候选上限筛选。保留候选的概率重新归一化后换算为整数宽度，取整的差额最后补入区间。</p>
+            <p>双引号标明词元边界，\n 表示换行。词元编号来自模型词表，候选原序来自本步概率排序。</p>
+          </details>
+        </div>
+      </section>
+
+      <section class="card confirmation-card">
+        <div class="section-top"><h2><span class="section-number">03</span>本步确定什么</h2><span id="confirmed-count" class="subtle">0 位</span></div>
+        <div id="confirmation-empty" class="empty-line">将选中区间映回剩余比特的取值范围，找出所有二进制小数共有的开头。</div>
+        <div id="confirmation-view" hidden>
+          <div class="binary-comparison"><div><span id="lower-label">最小整数</span><code id="lower-binary"></code></div><div><span id="upper-label">最大整数</span><code id="upper-binary"></code></div></div>
+          <div class="confirmed-output"><span>本步确定的比特</span><code id="confirmed-bits">—</code></div>
+          <p id="confirmation-explanation" class="field-help"></p>
+          <div id="next-interval-row" class="next-interval"><span id="next-interval-label">去掉共同前缀后，剩余小数的取值范围</span><code id="next-interval">—</code></div>
+        </div>
+        <p id="finish-explanation" class="field-help" hidden>比特串已经表示完毕。这一步只选择概率最大的词元，继续写到句号等结束标点，不再划分整数区间，也不再确定原始比特。</p>
+      </section>
+
+      <section class="card text-card">
+        <div class="section-top"><h2><span class="section-number">04</span><span id="text-title">逐步生成的文字</span></h2><span class="subtle" id="text-count">0 个词元</span></div>
+        <div class="context-preview"><span>约定上下文</span><p id="context-preview"></p></div>
+        <div id="token-history" class="token-history"><span class="empty-line">每个词元都可以点击，回到对应步骤。</span></div>
+        <div id="current-text" class="current-text" aria-label="截至当前步骤的文字"></div>
+      </section>
+
+      <footer>比特与文字 · 生成式文本隐写 <span>区间包含左端点，不包含右端点。</span></footer>
+    </div>
+  </main>
+</body>
+</html>
